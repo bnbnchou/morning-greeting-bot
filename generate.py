@@ -1,5 +1,4 @@
 import json
-import math
 import os
 import random
 from datetime import datetime, timezone, timedelta
@@ -48,8 +47,8 @@ FONT_CANDIDATES = [
     "fonts/NotoSansTC-Bold.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
     "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
 ]
 
 
@@ -60,6 +59,16 @@ def load_font(size: int):
                 return ImageFont.truetype(path, size)
             except OSError:
                 continue
+    # 若預設路徑找不到，掃描整個 /usr/share/fonts 尋找 CJK 或 Noto 字體
+    for root, _, files in os.walk("/usr/share/fonts"):
+        for fname in files:
+            low = fname.lower()
+            if ("cjk" in low or "noto" in low or "tc" in low) and low.endswith((".ttf", ".ttc", ".otf")):
+                full_path = os.path.join(root, fname)
+                try:
+                    return ImageFont.truetype(full_path, size)
+                except OSError:
+                    continue
     return ImageFont.load_default()
 
 
@@ -100,18 +109,39 @@ def create_styled_background(style_cfg: dict, size: int = 1080) -> Image.Image:
     return Image.alpha_composite(img, overlay)
 
 
+def wrap_text_by_width(draw, text: str, font, stroke_width: int, max_width: int = 860):
+    lines = []
+    current = ""
+    for ch in text:
+        candidate = current + ch
+        bbox = draw.textbbox((0, 0), candidate, font=font, stroke_width=stroke_width)
+        if (bbox[2] - bbox[0]) <= max_width or not current:
+            current = candidate
+        else:
+            lines.append(current)
+            current = ch
+    if current:
+        lines.append(current)
+    return lines
+
+
 def draw_centered_text(draw, text: str, y: int, font, fill, stroke_color, stroke_width: int, canvas_w: int = 1080):
-    bbox = draw.textbbox((0, 0), text, font=font, stroke_width=stroke_width)
-    text_w = bbox[2] - bbox[0]
-    x = (canvas_w - text_w) / 2
-    draw.text(
-        (x, y),
-        text,
-        font=font,
-        fill=fill,
-        stroke_width=stroke_width,
-        stroke_fill=stroke_color,
-    )
+    lines = wrap_text_by_width(draw, text, font, stroke_width, max_width=860)
+    cur_y = y
+    for line in lines:
+        bbox = draw.textbbox((0, 0), line, font=font, stroke_width=stroke_width)
+        text_w = bbox[2] - bbox[0]
+        text_h = bbox[3] - bbox[1]
+        x = (canvas_w - text_w) / 2
+        draw.text(
+            (x, cur_y),
+            line,
+            font=font,
+            fill=fill,
+            stroke_width=stroke_width,
+            stroke_fill=stroke_color,
+        )
+        cur_y += text_h + 16
 
 
 def main():
